@@ -27,5 +27,19 @@
     "chars": 552,
     "credits": 552,
     "model": "eleven_multilingual_v2"
+  },
+  {
+    "date": "2026-12-19T23:53:47.725Z",
+    "lang": "ru",
+    "chapters": [
+      "oath"
+    ],
+    "phrases": 40,
+    "chars": 2450,
+    "credits": 2450,
+    "credits_by_account": 0,
+    "model": "eleven_multilingual_v2",
+    "voice": "HcaxAsrhw4ByUo4CBCBN",
+    "minutes": 0.33
   }
 ]
