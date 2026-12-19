@@ -1,0 +1,31 @@
+[
+  {
+    "date": "2026-12-19T23:47:27.294Z",
+    "lang": "ru",
+    "sample": "oath-01",
+    "voices": [
+      "ogi2DyUAKJb7CEdqqvlU",
+      "HcaxAsrhw4ByUo4CBCBN",
+      "EDpEYNf6XIeKYRzYcx4I"
+    ],
+    "phrases": 6,
+    "chars": 414,
+    "credits": 414,
+    "model": "eleven_multilingual_v2"
+  },
+  {
+    "date": "2026-12-19T23:50:20.372Z",
+    "lang": "ru",
+    "sample": "oath-01",
+    "voices": [
+      "TUQNWEvVPBLzMBSVDPUA",
+      "XuEV9VY3VUASYgJVNBh0",
+      "d60rsXo2p0OwikDR5bS7",
+      "7G0NvIkWRnU0Dqjgz13p"
+    ],
+    "phrases": 8,
+    "chars": 552,
+    "credits": 552,
+    "model": "eleven_multilingual_v2"
+  }
+]

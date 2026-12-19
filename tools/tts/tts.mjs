@@ -7,6 +7,7 @@
 //   --lang ru --chapters oath,applying --dry-run     what would be voiced and what it costs
 //   --lang ru --chapters oath,applying --budget N    voice the missing phrases, never more than N credits
 //   --lang ru --block oath-01 --voice ID[,ID2]       sample one block (tools/tmp/tts/, not in the manifest)
+//        [--phrases 1,4] [--model ID]                 only some phrases / another model
 //   --lang ru --report                               coverage by chapter and block
 //   --lang ru --prune                                drop stale clips from the manifest and unused mp3
 //   --voices                                         list the voices of the account
@@ -426,8 +427,12 @@ async function cmdGenerate(lib, chosen, manifest, cfg, lang, budget) {
 }
 
 async function cmdSample(lib, chs, cfg, lang, blockId, voices) {
-  const b = chs.flatMap((c) => c.blocks).find((x) => x.id === blockId);
-  if (!b) die(`нет блока ${blockId}`);
+  const found = chs.flatMap((c) => c.blocks).find((x) => x.id === blockId);
+  if (!found) die(`нет блока ${blockId}`);
+  // --phrases 1,4: only these phrases of the block (1-based), to spend fewer credits
+  const sel = args.phrases && args.phrases !== true ? String(args.phrases).split(',').map((x) => Number(x) - 1) : null;
+  const b = sel ? { ...found, phrases: found.phrases.filter((_, i) => sel.includes(i)) } : found;
+  if (!b.phrases.length) die('нет таких фраз в блоке');
   const chars = b.phrases.reduce((s, p) => s + p.speech.length, 0);
   const key = apiKey();
   printSubscription(await subscription(key));
@@ -442,7 +447,8 @@ async function cmdSample(lib, chs, cfg, lang, blockId, voices) {
   }
   let total = 0;
   for (const voice of voices) {
-    const name = (names[voice] ?? voice).replace(/[^\p{L}\p{N}_-]+/gu, '_');
+    let name = (names[voice] ?? voice).replace(/[^\p{L}\p{N}_-]+/gu, '_');
+    name = `${name}_${cfg.model_id}`;
     const dir = join(ROOT, 'tools', 'tmp', 'tts', `${blockId}_${name}`);
     mkdirSync(dir, { recursive: true });
     const parts = [];
@@ -529,7 +535,9 @@ async function main() {
   if (args.block) {
     const voices = String(args.voice === true || !args.voice ? cfg.voice_id : args.voice).split(',').map((s) => s.trim()).filter(Boolean);
     if (!voices.length) die('укажите голос: --voice <voice_id>[,<voice_id2>]');
-    return cmdSample(lib, collect(lib, lang, voices[0], cfg.model_id), cfg, lang, args.block, voices);
+    // --model: try another model in a sample only (the manifest always uses config.json)
+    const scfg = args.model && args.model !== true ? { ...cfg, model_id: String(args.model) } : cfg;
+    return cmdSample(lib, collect(lib, lang, voices[0], scfg.model_id), scfg, lang, args.block, voices);
   }
 
   const voice = cfg.voice_id || '';
