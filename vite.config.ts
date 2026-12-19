@@ -3,7 +3,11 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
-/** After the build, write dist/sw.js with the list of every built file, so the whole site works offline. */
+/**
+ * After the build, write dist/sw.js with the list of every built file, so the whole site works offline.
+ * The narrator's audio (audio/) is not precached: ~60 MB would download on the first visit.
+ * pwa/sw.js caches each clip when it is first played instead.
+ */
 function serviceWorker(): Plugin {
   let outDir = 'dist';
   return {
@@ -22,9 +26,10 @@ function serviceWorker(): Plugin {
         }
       };
       walk(outDir);
-      const list = ['./', ...files.filter((f) => f !== 'sw.js').sort()];
+      const app = files.filter((f) => f !== 'sw.js' && !f.startsWith('audio/')).sort();
+      const list = ['./', ...app];
       const hash = createHash('sha256');
-      for (const f of files) if (f !== 'sw.js') hash.update(f).update(readFileSync(join(outDir, f)));
+      for (const f of app) hash.update(f).update(readFileSync(join(outDir, f)));
       const version = hash.digest('hex').slice(0, 12);
       const tpl = readFileSync('pwa/sw.js', 'utf8');
       writeFileSync(join(outDir, 'sw.js'), tpl.replace('__VERSION__', version).replace('__PRECACHE__', JSON.stringify(list)));

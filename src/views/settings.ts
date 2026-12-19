@@ -1,5 +1,6 @@
 import { chapter, factLabel, FACT_TYPES } from '../content';
 import { L, LANGS, langInfo, ui, UIS, type Lang, type Ui } from '../langs';
+import { hasAudio } from '../audio';
 import { onVoices, pickVoice, speaker, voiceScore, voicesFor } from '../speech';
 import { resetAll, saveSettings, settings } from '../store';
 import { esc, speechOf } from '../text';
@@ -49,6 +50,11 @@ export function renderSettings(host: HTMLElement, current: Lang): () => void {
         ${UIS.map((u) => `<option value="${u.code}" ${settings.uiLang === u.code ? 'selected' : ''}>${u.native}</option>`).join('')}
       </select></label>` : ''}
       <h2 class="sub">${L('Озвучка', 'Audio', 'Озвучення')}</h2>
+      ${hasAudio(current) ? `<label class="field"><span>${L('Голос', 'Voice', 'Голос')}</span><select data-voicemode>
+        <option value="pro" ${settings.voiceMode !== 'device' ? 'selected' : ''}>${L('Диктор (ElevenLabs)', 'Narrator (ElevenLabs)', 'Диктор (ElevenLabs)')}</option>
+        <option value="device" ${settings.voiceMode === 'device' ? 'selected' : ''}>${L('Голос устройства', 'Device voice', 'Голос пристрою')}</option>
+      </select></label>
+      <p class="muted small">${L('Диктор читает заранее записанные главы; где записи ещё нет, читает голос устройства. Прослушанные записи сохраняются и потом играют без интернета.', 'The narrator reads the chapters recorded so far; elsewhere the device voice reads. Recordings you have listened to are saved and then play offline.', 'Диктор читає заздалегідь записані розділи; де запису ще немає, читає голос пристрою. Прослухані записи зберігаються й потім грають без інтернету.')}</p>` : ''}
       ${voiceLangs.map(voiceSel).join('')}
       <label class="field"><span>${L('Скорость', 'Speed', 'Швидкість')}</span><select data-rate>
         ${[0.8, 1, 1.2, 1.5].map((r) => `<option value="${r}" ${r === settings.rate ? 'selected' : ''}>${ui() === 'en' ? r : String(r).replace('.', ',')}×</option>`).join('')}
@@ -89,6 +95,10 @@ export function renderSettings(host: HTMLElement, current: Lang): () => void {
         saveSettings();
       }),
     );
+    host.querySelector<HTMLSelectElement>('select[data-voicemode]')?.addEventListener('change', (e) => {
+      settings.voiceMode = (e.target as HTMLSelectElement).value === 'device' ? 'device' : 'pro';
+      saveSettings();
+    });
     host.querySelector<HTMLSelectElement>('select[data-theme]')!.addEventListener('change', (e) => {
       settings.theme = (e.target as HTMLSelectElement).value as 'light' | 'dark' | 'auto';
       saveSettings();
@@ -108,7 +118,7 @@ export function renderSettings(host: HTMLElement, current: Lang): () => void {
       b.addEventListener('click', () => {
         const lang = b.dataset.test!;
         const noop = () => {};
-        speaker.start('test', lang, [speechOf(sample(lang), lang)], 0, { onIndex: noop, onWord: noop, onEnd: noop, onState: noop });
+        speaker.start('test', lang, [speechOf(sample(lang), lang)], 0, { onIndex: noop, onWord: noop, onEnd: noop, onState: noop }, { device: true });
       }),
     );
     host.querySelector('[data-reset]')!.addEventListener('click', () => {

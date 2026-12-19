@@ -2,6 +2,7 @@
 import { brochureFooter, brochureKicker, factLabel, FACT_TYPES, imgUrl, translationNotice, type Block, type Chapter } from '../content';
 import { L, langInfo, nSentences, type Lang } from '../langs';
 import { ICON } from '../icons';
+import { clipsFor, hasAudio, loadAudio } from '../audio';
 import { hasVoice, onVoices, speaker, voiceHelp, type SpeakerListener } from '../speech';
 import { addFavorite, favorites, markDone, progress, saveSettings, setLastPlace, settings } from '../store';
 import { esc, paragraphPieces, pieceHtml, simplePiece, type Piece } from '../text';
@@ -27,6 +28,8 @@ export function toast(msg: string): void {
   window.clearTimeout(Number(el.dataset.t));
   el.dataset.t = String(window.setTimeout(() => el!.classList.remove('show'), 1800));
 }
+
+speaker.notice = toast;
 
 const sentencesLabel = nSentences;
 const rateLabel = () => L(String(settings.rate).replace('.', ','), String(settings.rate), String(settings.rate).replace('.', ',')) + '×';
@@ -270,7 +273,7 @@ class BlockView {
       ? L(`Предложение ${speaker.k + 1} из ${this.pieces.length}`, `Sentence ${speaker.k + 1} of ${this.pieces.length}`, `Речення ${speaker.k + 1} з ${this.pieces.length}`)
       : sentencesLabel(this.pieces.length);
     const note = this.el.querySelector<HTMLElement>('.simnote')!;
-    note.hidden = !(active && speaker.sim);
+    note.hidden = !(active && speaker.silent);
     if (!note.hidden) {
       note.textContent =
         speaker.simReason === 'novoice'
@@ -343,13 +346,16 @@ export class Reader {
     const warn = () => {
       const el = host.querySelector<HTMLElement>('.voicewarn');
       if (!el) return;
-      const missing = hasVoice(lang) === false;
+      // No warning when the whole chapter plays the narrator's recordings.
+      const narrated = settings.voiceMode !== 'device' && this.views.every((v) => !!clipsFor(lang, v.track.pieces.map((p) => p.utt)));
+      const missing = hasVoice(lang) === false && !narrated;
       el.hidden = !missing;
       if (missing)
         el.innerHTML = `<b>${esc(L(`На этом устройстве нет голоса «${langInfo(lang).native}»`, `No “${langInfo(lang).native}” voice on this device`, `На цьому пристрої немає голосу «${langInfo(lang).native}»`))}</b> — ${esc(L('текст не будет озвучиваться, только подсветка.', 'the text will be highlighted without sound.', 'текст не озвучуватиметься, лише підсвічуватиметься.'))} ${esc(voiceHelp(lang))}`;
     };
     warn();
     this.offVoices = onVoices(warn);
+    if (hasAudio(lang)) loadAudio(lang).then(warn);
     this.bindSelection();
     this.updateMini();
     if ('IntersectionObserver' in window) {

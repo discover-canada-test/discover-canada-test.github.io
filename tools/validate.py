@@ -8,6 +8,7 @@ Checks
     answer in range, explanation present; EN and RU banks have the same ids,
     RU has questionRu/optionsRu of the right length
   * data/tts-fixes.*.json are {string: string}
+  * data/audio.*.json (narrator clips): every clip id has public/audio/<lang>/<id>.mp3
 """
 import json
 import sys
@@ -143,6 +144,24 @@ def main() -> int:
                 isinstance(k, str) and isinstance(v, str) for k, v in fixes.items())):
             err(f"tts-fixes.{lang}.json must be an object of strings")
 
+    # Narrator audio (tools/tts): every clip in data/audio.<lang>.json has its mp3.
+    # Missing narration is not an error (those blocks use the device voice): see npm run tts -- --report.
+    n_clips = 0
+    for path in sorted(DATA.glob("audio.*.json")):
+        lang = path.stem.split(".", 1)[1]
+        m = load(path.name)
+        if not isinstance(m, dict) or not isinstance(m.get("clips"), dict) or not m.get("voice") or not m.get("model"):
+            err(f"{path.name}: needs voice, model and clips")
+            continue
+        for cid, clip in m["clips"].items():
+            n_clips += 1
+            if not (ROOT / "public" / "audio" / lang / f"{cid}.mp3").is_file():
+                err(f"{path.name}: clip {cid} has no file public/audio/{lang}/{cid}.mp3")
+            words = clip.get("words") if isinstance(clip, dict) else None
+            if not isinstance(words, list) or not isinstance(clip.get("dur"), (int, float)) or any(
+                    not (isinstance(w, list) and len(w) == 4 and w[0] < w[1] and w[2] <= w[3]) for w in words):
+                err(f"{path.name}: clip {cid} has a bad dur/words")
+
     n_blocks = len(ids["en"])
     n_facts = sum(len(b["keyFacts"]) for c in (blocks["en"] or {}).get("chapters", []) for b in c["blocks"])
     if errors:
@@ -150,7 +169,7 @@ def main() -> int:
         for e in errors:
             print("  -", e)
         return 1
-    print(f"OK: {len(langs)} languages ({', '.join(langs)}), {n_blocks} blocks, {n_facts} EN key facts, {len(banks['en'])} questions")
+    print(f"OK: {len(langs)} languages ({', '.join(langs)}), {n_blocks} blocks, {n_facts} EN key facts, {len(banks['en'])} questions" + (f", {n_clips} audio clips" if n_clips else ""))
     return 0
 
 

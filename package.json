@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "data": "python tools/build_data.py && python tools/validate.py",
-    "validate": "python tools/validate.py"
+    "validate": "python tools/validate.py",
+    "tts": "node tools/tts/tts.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

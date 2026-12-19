@@ -36,6 +36,8 @@ export interface Settings {
   /** interface language when reading the English brochure */
   uiLang: 'ru' | 'en' | 'uk';
   voices: Record<string, string>;
+  /** pro = narrator recordings (ElevenLabs) where available, device = always the device voice */
+  voiceMode: 'pro' | 'device';
 }
 
 function defaultLang(): string {
@@ -57,6 +59,7 @@ const DEFAULTS: Settings = {
   theme: 'light',
   uiLang: /^uk/i.test(navigator.language || '') ? 'uk' : /^(ru|be|kk)/i.test(navigator.language || '') ? 'ru' : 'en',
   voices: {},
+  voiceMode: 'pro',
 };
 
 export const settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>('settings', {}) };

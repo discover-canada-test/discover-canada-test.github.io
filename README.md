@@ -47,6 +47,12 @@ python tools/build_data.py                                     # content/ -> dat
 python tools/validate.py                                       # проверка данных
 ```
 
+## Озвучка диктором (RU)
+
+Русская версия может звучать голосом диктора ElevenLabs: звук генерируется заранее
+(`npm run tts -- --lang ru --plan`), лежит в `public/audio/ru/`, манифест — `data/audio.ru.json`.
+Подробно — [tools/tts/README.md](tools/tts/README.md). Неозвученные блоки читает голос устройства.
+
 Перед каждым пушем: `python tools/validate.py` и `npm run build`.
 Каждый пуш в `main` публикуется на GitHub Pages через `.github/workflows/deploy.yml`.
 

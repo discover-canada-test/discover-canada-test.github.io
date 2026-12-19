@@ -1,6 +1,9 @@
 // Speech engine on top of the Web Speech API.
 // Each sentence is a separate SpeechSynthesisUtterance (reliable highlighting, avoids the Chrome ~15 s cut-off).
 // Falls back to a silent "demo" mode that moves the highlight on a timer if no voice is available.
+// Second mode: the narrator's pre-generated mp3 (src/audio.ts), played through one shared <audio>,
+// used for a block only when every phrase of it is voiced.
+import { audioUrl, clipsFor, type ClipRef } from './audio';
 import { L, langInfo, type Lang } from './langs';
 import { settings } from './store';
 import { wordLen, type Utt } from './text';
@@ -120,6 +123,8 @@ export function voiceHelp(lang: Lang): string {
 }
 
 export type SpeakerState = 'idle' | 'playing' | 'paused';
+/** tts = device voice (Web Speech API), audio = narrator mp3 */
+export type SpeakerMode = 'tts' | 'audio';
 
 class Speaker {
   state: SpeakerState = 'idle';
@@ -141,8 +146,24 @@ class Speaker {
   private lastEvent = 0;
   private resumeFn: (() => void) | null = null;
 
-  /** Must be called synchronously from a click/tap handler (iOS requirement for the first utterance). */
-  start(owner: string, lang: Lang, utts: Utt[], k: number, listener: SpeakerListener) {
+  mode: SpeakerMode = 'tts';
+  private clips: (ClipRef | null)[] = [];
+  private audio: HTMLAudioElement | null = null;
+  private pre: HTMLAudioElement | null = null;
+  private raf = 0;
+  /** Short message for the user (set by the reader: a toast). */
+  notice: ((msg: string) => void) | null = null;
+
+  /** The device voice is missing or broken: the highlight runs silently. */
+  get silent(): boolean {
+    return this.mode === 'tts' && this.sim;
+  }
+
+  /**
+   * Must be called synchronously from a click/tap handler (iOS requirement for the first utterance / play()).
+   * opts.device: always use the device voice (the "Test" button in Settings).
+   */
+  start(owner: string, lang: Lang, utts: Utt[], k: number, listener: SpeakerListener, opts: { device?: boolean } = {}) {
     const prev = this.listener;
     this.halt();
     this.owner = owner;
@@ -151,6 +172,9 @@ class Speaker {
     this.count = utts.length;
     this.listener = listener;
     this.state = 'playing';
+    const clips = !opts.device && settings.voiceMode !== 'device' ? clipsFor(lang, utts) : null;
+    this.mode = clips ? 'audio' : 'tts';
+    this.clips = clips ?? [];
     // Never read text with a voice of another language (an English voice reads only the digits
     // of Russian text). If the voice list is loaded and has no voice for this language -> silent mode.
     if (synth && this.simReason !== 'error') {
@@ -167,6 +191,11 @@ class Speaker {
     if (this.state !== 'playing') return;
     this.state = 'paused';
     clearTimeout(this.timer);
+    if (this.mode === 'audio') {
+      this.audio?.pause();
+      this.listener?.onState();
+      return;
+    }
     if (!this.sim && synth) {
       try {
         if (ANDROID) synth.cancel(); // Android resume() is unreliable: restart from the last word instead
@@ -183,6 +212,12 @@ class Speaker {
     if (this.state !== 'paused') return;
     this.state = 'playing';
     this.listener?.onState();
+    if (this.mode === 'audio') {
+      const a = this.audio;
+      if (a?.src) this.playAudio(a, this.k, this.token);
+      else this.speakFrom(this.k, 0);
+      return;
+    }
     if (this.sim) {
       const f = this.resumeFn;
       this.resumeFn = null;
@@ -237,6 +272,10 @@ class Speaker {
 
   /** Apply a new rate immediately (restarts the current sentence from the last word). */
   restartCurrent() {
+    if (this.mode === 'audio') {
+      if (this.audio) this.audio.defaultPlaybackRate = this.audio.playbackRate = settings.rate;
+      return;
+    }
     if (this.state !== 'playing') return;
     this.halt();
     this.speakFrom(this.k, this.lastWord);
@@ -245,7 +284,16 @@ class Speaker {
   private halt() {
     this.token++;
     clearTimeout(this.timer);
+    cancelAnimationFrame(this.raf);
     this.resumeFn = null;
+    if (this.audio) {
+      this.audio.onended = this.audio.onerror = null;
+      try {
+        this.audio.pause();
+      } catch {
+        /* ignore */
+      }
+    }
     if (synth) {
       try {
         synth.cancel();
@@ -298,6 +346,10 @@ class Speaker {
     const text = u.speech.slice(from);
     if (!text.trim()) {
       this.timer = window.setTimeout(() => tok === this.token && this.speakFrom(k + 1, 0), 0);
+      return;
+    }
+    if (this.mode === 'audio') {
+      this.playClip(k, tok);
       return;
     }
     if (this.sim || !synth) {
@@ -356,6 +408,108 @@ class Speaker {
     }
   }
 
+  // ---------- narrator mp3 ----------
+
+  private playClip(k: number, tok: number) {
+    const ref = this.clips[k];
+    if (!ref) {
+      this.speakFrom(k + 1, 0);
+      return;
+    }
+    if (!this.audio) {
+      this.audio = new Audio();
+      this.audio.preload = 'auto';
+    }
+    const a = this.audio;
+    a.onended = () => tok === this.token && this.speakFrom(k + 1, 0);
+    a.onerror = () => tok === this.token && this.audioFailed(k);
+    a.src = audioUrl(this.lang, ref.id);
+    // Loading a new src resets playbackRate to defaultPlaybackRate: set both.
+    a.defaultPlaybackRate = a.playbackRate = settings.rate;
+    a.preservesPitch = true;
+    this.playAudio(a, k, tok);
+    this.prefetch(k + 1);
+  }
+
+  private playAudio(a: HTMLAudioElement, k: number, tok: number) {
+    let p: Promise<void> | undefined;
+    try {
+      p = a.play();
+    } catch {
+      this.audioFailed(k);
+      return;
+    }
+    p?.catch((e: DOMException) => {
+      if (tok !== this.token || e?.name === 'AbortError') return;
+      if (e?.name === 'NotAllowedError') {
+        // The browser wants a tap first (e.g. autoplay of the next block): show it as paused.
+        this.state = 'paused';
+        this.listener?.onState();
+      } else this.audioFailed(k);
+    });
+    this.track(a, k, tok);
+  }
+
+  /** Move the word highlight with the audio time. */
+  private track(a: HTMLAudioElement, k: number, tok: number) {
+    cancelAnimationFrame(this.raf);
+    const words = this.clips[k]?.clip.words ?? [];
+    let last = -1;
+    const loop = () => {
+      if (tok !== this.token) return;
+      if (this.state === 'playing' && words.length) {
+        const t = a.currentTime + 0.03;
+        let i = Math.max(last, 0);
+        while (i + 1 < words.length && words[i + 1][2] <= t) i++;
+        if (i !== last && words[i][2] <= t) {
+          last = i;
+          this.lastWord = words[i][0];
+          this.emitWord(k, words[i][0], words[i][1] - words[i][0]);
+        }
+      }
+      this.raf = requestAnimationFrame(loop);
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  /** Load the next phrase ahead so there is no gap between sentences. */
+  private prefetch(k: number) {
+    const ref = this.clips[k];
+    if (!ref) return;
+    const url = audioUrl(this.lang, ref.id);
+    try {
+      // With the service worker the file goes to the audio cache; otherwise a second <audio> preloads it.
+      if (navigator.serviceWorker?.controller) {
+        fetch(url).catch(() => {});
+        return;
+      }
+      if (!this.pre) {
+        this.pre = new Audio();
+        this.pre.preload = 'auto';
+        this.pre.muted = true;
+      }
+      this.pre.src = url;
+      this.pre.load();
+    } catch {
+      /* prefetch is optional */
+    }
+  }
+
+  /** The mp3 did not load (offline, 404): finish this block with the device voice. */
+  private audioFailed(k: number) {
+    this.halt();
+    this.mode = 'tts';
+    this.clips = [];
+    if (synth && this.simReason !== 'error') {
+      const missing = voices.length > 0 && !pickVoice(this.lang);
+      this.sim = missing;
+      this.simReason = missing ? 'novoice' : null;
+    }
+    this.notice?.(L('Запись диктора не загрузилась — блок дочитает голос устройства.', 'The narrator recording did not load — the device voice finishes this section.', 'Запис диктора не завантажився — блок дочитає голос пристрою.'));
+    this.listener?.onState();
+    this.speakFrom(k, 0);
+  }
+
   private simulate(k: number, from: number, tok: number) {
     const speech = this.utts[k].speech;
     const words: [number, number][] = [];
@@ -384,5 +538,6 @@ export const speaker = new Speaker();
 
 // Phones may cut speech when the tab is hidden or the screen locks: show it as paused.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && MOBILE && speaker.state === 'playing') speaker.pause();
+  // The narrator's mp3 keeps playing in the background (like a podcast); the device voice is paused.
+  if (document.hidden && MOBILE && speaker.state === 'playing' && speaker.mode === 'tts') speaker.pause();
 });
