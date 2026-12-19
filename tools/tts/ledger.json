@@ -41,5 +41,23 @@
     "model": "eleven_multilingual_v2",
     "voice": "HcaxAsrhw4ByUo4CBCBN",
     "minutes": 0.33
+  },
+  {
+    "date": "2026-12-19T23:58:47.446Z",
+    "lang": "ru",
+    "chapters": [
+      "applying",
+      "rights",
+      "who-we-are",
+      "government",
+      "elections"
+    ],
+    "phrases": 332,
+    "chars": 30785,
+    "credits": 30785,
+    "credits_by_account": 11127,
+    "model": "eleven_multilingual_v2",
+    "voice": "HcaxAsrhw4ByUo4CBCBN",
+    "minutes": 3.1
   }
 ]
