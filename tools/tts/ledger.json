@@ -74,5 +74,21 @@
     "model": "eleven_multilingual_v2",
     "voice": "HcaxAsrhw4ByUo4CBCBN",
     "minutes": 3.42
+  },
+  {
+    "date": "2026-12-20T00:23:44.422Z",
+    "lang": "ru",
+    "chapters": [
+      "modern",
+      "symbols",
+      "economy"
+    ],
+    "phrases": 267,
+    "chars": 23991,
+    "credits": 9597,
+    "credits_by_account": 8431,
+    "model": "eleven_multilingual_v2",
+    "voice": "HcaxAsrhw4ByUo4CBCBN",
+    "minutes": 2.69
   }
 ]
