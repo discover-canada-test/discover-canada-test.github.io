@@ -59,5 +59,20 @@
     "model": "eleven_multilingual_v2",
     "voice": "HcaxAsrhw4ByUo4CBCBN",
     "minutes": 3.1
+  },
+  {
+    "date": "2026-12-20T00:09:23.601Z",
+    "lang": "ru",
+    "chapters": [
+      "history",
+      "justice"
+    ],
+    "phrases": 301,
+    "chars": 32885,
+    "credits": 13154,
+    "credits_by_account": 13056,
+    "model": "eleven_multilingual_v2",
+    "voice": "HcaxAsrhw4ByUo4CBCBN",
+    "minutes": 3.42
   }
 ]
