@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Promo renderer</title>
+<style>
+  body { margin: 0; background: #222; color: #eee; font: 14px sans-serif; display: flex; gap: 16px; padding: 12px; }
+  canvas { width: 405px; height: 720px; background: #fff; }
+  #ui button { display: block; margin: 6px 0; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div id="ui">
+  <input id="t" type="range" min="0" max="24" step="0.05" value="0" style="width:300px">
+  <div id="tv">0</div>
+  <button id="play">▶ Просмотр со звуком</button>
+  <div id="st"></div>
+  <audio id="au" src="out/voice.mp3" preload="auto"></audio>
+</div>
+<script type="module">
+// Instagram Reels promo, 1080×1920, drawn on canvas from the site's own content.
+// Timing comes from out/voice.json (word times of the voice-over).
+const W = 1080, H = 1920, FPS = 30, LEAD = 0.3, TAIL = 1.8;
+const C = { red: '#871619', redDark: '#5e0f11', navy: '#1c3564', text: '#1e1e1e', muted: '#6b6b6b', strip: '#fbf1f0', line: '#e6d9d7',
+  hlS: '#dceafb', hlW: '#1d5fbf', kfBg: '#fadbd8', kfText: '#8e1015', ok: '#1d6b45', okBg: '#e5f3eb' };
+const cv = document.getElementById('c');
+const main = cv.getContext('2d');
+let ctx = main;
+const layer = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d');
+
+// ---------- assets ----------
+const fonts = [
+  ['PT Sans', 400, 'pt-sans', 'cyrillic'], ['PT Sans', 400, 'pt-sans', 'latin'],
+  ['PT Sans', 700, 'pt-sans', 'cyrillic'], ['PT Sans', 700, 'pt-sans', 'latin'],
+  ['PT Serif', 700, 'pt-serif', 'cyrillic'], ['PT Serif', 700, 'pt-serif', 'latin'],
+];
+await Promise.all(fonts.map(async ([fam, wt, pkg, sub]) => {
+  const f = new FontFace(fam, `url(/node_modules/@fontsource/${pkg}/files/${pkg}-${sub}-${wt}-normal.woff2)`, { weight: String(wt) });
+  document.fonts.add(await f.load());
+}));
+const img = (src) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(src); i.src = '/img/' + src + '.jpg'; });
+const IM = {};
+const want = {
+  celebration: 'who-we-are/p12-celebration', parliament: 'symbols/p38-parliament-dusk', metis: 'who-we-are/p10-metis', inuitKids: 'who-we-are/p10-inuit-children',
+  peggy: 'regions/p44-peggys-cove', banff: 'regions/p44-banff', lights: 'regions/p50-northern-lights', inukshuk: 'regions/p51-inukshuk',
+  toronto: 'regions/p48-toronto', vancouver: 'regions/p49-vancouver', canadarm: 'modern/p26-canadarm', juno: 'history/p23-juno',
+  rideau: 'regions/p44-rideau', perce: 'regions/p47-perce', flag: 'symbols/p38-flag-1965', moose: 'regions/p46-moose',
+};
+await Promise.all(Object.entries(want).map(async ([k, v]) => { IM[k] = await img(v); }));
+const voice = await (await fetch('out/voice.json')).json();
+const book = await (await fetch('/data/blocks.ru.json')).json();
+const qs = await (await fetch('/data/questions.ru.json')).json();
+const chapterTitles = book.chapters.map((c) => c.title);
+const ch = (id) => book.chapters.find((c) => c.id === id);
+const reader = ch('who-we-are').blocks.find((b) => b.id === 'who-we-are-02');
+const facts = ch('who-we-are').blocks.find((b) => b.id === 'who-we-are-01');
+const quiz = qs.find((q) => /“Inuit” mean/.test(q.question)) ??
+  qs.find((q) => q.chapter === 'who-we-are' && q.question.length < 70 && q.optionsTr.every((o) => o.length < 34));
+const DUR = LEAD + voice.dur + TAIL;
+
+// scene windows on the video timeline
+const SC = voice.scenes.map((s, i) => ({ ...s, a: i ? LEAD + s.t0 - 0.18 : 0, b: 0 }));
+SC.forEach((s, i) => { s.b = i < SC.length - 1 ? SC[i + 1].a : DUR; });
+
+// ---------- helpers ----------
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const out = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const font = (px, wt = 400, fam = 'PT Sans') => { ctx.font = `${wt} ${px}px "${fam}"`; };
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function shadow(blur = 40, y = 16, a = 0.18) { ctx.shadowColor = `rgba(40,10,10,${a})`; ctx.shadowBlur = blur; ctx.shadowOffsetY = y; }
+function noShadow() { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; }
+/** draw an image covering a box, with a slow zoom z (1 = cover) */
+function cover(im, x, y, w, h, z = 1, fx = 0.5, fy = 0.5) {
+  const s = Math.max(w / im.width, h / im.height) * z;
+  const iw = im.width * s, ih = im.height * s;
+  ctx.drawImage(im, x + (w - iw) * fx, y + (h - ih) * fy, iw, ih);
+}
+function photo(im, x, y, w, h, r, z) { ctx.save(); rr(x, y, w, h, r); ctx.clip(); cover(im, x, y, w, h, z); ctx.restore(); }
+/** wrap words into lines; returns [{w, x, y, i}] */
+function layout(text, px, wt, maxW, lh, fam) {
+  font(px, wt, fam);
+  const words = text.split(/\s+/).filter(Boolean);
+  const sp = ctx.measureText(' ').width;
+  const res = []; let x = 0, y = 0;
+  words.forEach((w, i) => {
+    const ww = ctx.measureText(w).width;
+    if (x > 0 && x + ww > maxW) { x = 0; y += lh; }
+    res.push({ w, x, y, ww, i }); x += ww + sp;
+  });
+  return { words: res, h: y + lh, lines: Math.round(y / lh) + 1 };
+}
+function centerLines(L, maxW) {
+  const byY = new Map();
+  for (const w of L.words) { const r = byY.get(w.y) ?? 0; byY.set(w.y, Math.max(r, w.x + w.ww)); }
+  for (const w of L.words) w.x += (maxW - byY.get(w.y)) / 2;
+  return L;
+}
+function text(s, x, y, px, wt, color, fam, align = 'left') { font(px, wt, fam); ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(s, x, y); ctx.textAlign = 'left'; }
+
+// Canadian flag maple leaf (public-domain outline), unit box centred on 0
+const LEAF = new Path2D('m-90 2030 45-863a95 95 0 0 0-111-98l-859 151 116-320a65 65 0 0 0-20-73l-941-762 212-99a65 65 0 0 0 34-79l-186-572 542 115a65 65 0 0 0 73-38l105-247 423 454a65 65 0 0 0 111-57l-204-1052 327 189a65 65 0 0 0 91-27l332-652 332 652a65 65 0 0 0 91 27l327-189-204 1052a65 65 0 0 0 111 57l423-454 105 247a65 65 0 0 0 73 38l542-115-186 572a65 65 0 0 0 34 79l212 99-941 762a65 65 0 0 0-20 73l116 320-859-151a95 95 0 0 0-111 98l45 863z');
+function leaf(cx, cy, size, color, rot = 0) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot); const s = size / 4100; ctx.scale(s, s); ctx.translate(0, -60);
+  ctx.fillStyle = color; ctx.fill(LEAF); ctx.restore();
+}
+
+// shared background: brochure paper with a red top strip
+function paper(t) {
+  ctx.fillStyle = C.strip; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = C.red; ctx.fillRect(0, 0, W, 14);
+  ctx.globalAlpha = 0.05; leaf(W - 120, 1320 + Math.sin(t * 0.6) * 10, 620, C.red, 0.18); ctx.globalAlpha = 1;
+}
+/** big headline at the top of a scene; p = 0..1 appear */
+function headline(lines, p, y = 250, color = C.red) {
+  lines.forEach((s, i) => {
+    const q = out((p - i * 0.12) * 1.6);
+    ctx.globalAlpha = q; text(s, W / 2, y + i * 92 + (1 - q) * 30, 80, 700, color, 'PT Serif', 'center');
+  });
+  ctx.globalAlpha = 1;
+}
+function card(x, y, w, h) { shadow(); ctx.fillStyle = '#fff'; rr(x, y, w, h, 34); ctx.fill(); noShadow(); }
+function appBar(x, y, w, title) {
+  ctx.save(); rr(x, y, w, 96, [34, 34, 0, 0]); ctx.clip();
+  ctx.fillStyle = C.red; ctx.fillRect(x, y, w, 96);
+  leaf(x + 58, y + 50, 50, '#fff');
+  text(title, x + 100, y + 61, 36, 700, '#fff');
+  ctx.restore();
+}
+
+// ---------- scenes (lt = seconds since scene start, d = scene length) ----------
+function scene1(lt, d) {
+  ctx.fillStyle = C.redDark; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.filter = 'blur(18px) brightness(0.55)'; cover(IM.celebration, -60, -60, W + 120, H + 120, 1 + lt * 0.03); ctx.restore();
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(135,22,25,0.85)'); g.addColorStop(0.55, 'rgba(94,15,17,0.35)'); g.addColorStop(1, 'rgba(30,5,6,0.9)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const p = out(lt / 0.8);
+  leaf(W / 2, 330 - (1 - p) * 40, 230 * (0.8 + 0.2 * p), '#fff', (1 - p) * -0.3);
+  ctx.globalAlpha = out((lt - 0.2) / 0.7);
+  text('Тест на гражданство', W / 2, 600, 92, 700, '#fff', 'PT Serif', 'center');
+  text('Канады', W / 2, 710, 120, 700, '#fff', 'PT Serif', 'center');
+  ctx.globalAlpha = 1;
+  // photo card
+  const q = out((lt - 0.35) / 0.8);
+  ctx.save(); ctx.translate(W / 2, 1060 + (1 - q) * 120); ctx.rotate(-0.035 + (1 - q) * 0.08); ctx.globalAlpha = q;
+  shadow(60, 24, 0.45); ctx.fillStyle = '#fff'; rr(-430, -250, 860, 500, 18); ctx.fill(); noShadow();
+  photo(IM.celebration, -410, -230, 820, 460, 10, 1.04 + lt * 0.03);
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+
+function scene2(lt, d) {
+  paper(lt);
+  headline(['Вся брошюра', 'на русском'], lt / 0.9, 230);
+  const x = 90, y = 470, w = 900, h = 980;
+  const p = out(lt / 0.6);
+  ctx.save(); ctx.translate(0, (1 - p) * 80); ctx.globalAlpha = p;
+  card(x, y, w, h); appBar(x, y, w, 'Discover Canada');
+  text('Откройте для себя Канаду', x + 50, y + 170, 44, 700, C.text, 'PT Serif');
+  text('Оглавление · 12 глав', x + 50, y + 222, 30, 400, C.muted);
+  chapterTitles.forEach((t, i) => {
+    const q = out((lt - 0.25 - i * 0.11) / 0.4);
+    const yy = y + 290 + i * 54;
+    ctx.globalAlpha = p * q;
+    text(String(i + 1).padStart(2, ' '), x + 66, yy + (1 - q) * 14, 30, 700, C.red, 'PT Sans', 'right');
+    text(t, x + 92, yy + (1 - q) * 14, 32, 400, C.text);
+    ctx.fillStyle = C.line; ctx.fillRect(x + 50, yy + 18, w - 100, 2);
+  });
+  ctx.restore(); ctx.globalAlpha = 1;
+  // badge
+  const b = out((lt - 0.5) / 0.5);
+  ctx.save(); ctx.translate(880, 520); ctx.rotate(0.12); ctx.scale(b, b);
+  shadow(30, 10, 0.3); ctx.fillStyle = C.navy; ctx.beginPath(); ctx.arc(0, 0, 105, 0, Math.PI * 2); ctx.fill(); noShadow();
+  text('12', 0, 14, 84, 700, '#fff', 'PT Serif', 'center'); text('глав', 0, 58, 30, 700, '#fff', 'PT Sans', 'center');
+  ctx.restore();
+}
+
+function scene3(lt, d) {
+  paper(lt);
+  headline(['Диктор читает,', 'текст подсвечивается'], lt / 0.9, 210);
+  const x = 70, y = 430, w = 940, h = 1030;
+  const p = out(lt / 0.5);
+  ctx.save(); ctx.translate(0, (1 - p) * 80); ctx.globalAlpha = p;
+  card(x, y, w, h); appBar(x, y, w, 'Кто мы');
+  text(reader.heading, x + 50, y + 170, 50, 700, C.red, 'PT Serif');
+  photo(IM.metis, x + 50, y + 205, (w - 120) / 2, 250, 16, 1.05 + lt * 0.02);
+  photo(IM.inuitKids, x + 70 + (w - 120) / 2, y + 205, (w - 120) / 2, 250, 16, 1.05 + lt * 0.02);
+  // paragraph with the live highlight
+  const para = reader.paragraphs[0].split(/(?<=[.!?])\s+/).slice(0, 2);
+  const L = layout(para.join(' '), 38, 400, w - 100, 58);
+  // sentence index of each word
+  let k = 0; const sIdx = []; para.forEach((s, si) => s.split(/\s+/).filter(Boolean).forEach(() => { sIdx[k++] = si; }));
+  const speed = 2.9; // words per second
+  const cur = Math.floor(Math.max(0, lt - 0.5) * speed);
+  const curS = sIdx[Math.min(cur, sIdx.length - 1)];
+  const px = x + 50, py = y + 530;
+  for (const wd of L.words) if (sIdx[wd.i] === curS) { ctx.fillStyle = C.hlS; rr(px + wd.x - 6, py + wd.y - 40, wd.ww + 12 + 10, 54, 8); ctx.fill(); }
+  for (const wd of L.words) {
+    const isCur = wd.i === cur && lt > 0.5;
+    if (isCur) { ctx.fillStyle = C.hlW; rr(px + wd.x - 6, py + wd.y - 40, wd.ww + 12, 54, 8); ctx.fill(); }
+    text(wd.w, px + wd.x, py + wd.y, 38, 400, isCur ? '#fff' : (sIdx[wd.i] < curS ? '#8a8a8a' : C.text));
+  }
+  // player
+  const by = y + h - 130;
+  ctx.fillStyle = C.line; ctx.fillRect(x + 40, by - 30, w - 80, 2);
+  ctx.fillStyle = C.red; ctx.beginPath(); ctx.arc(x + 110, by + 45, 52, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillRect(x + 92, by + 22, 12, 46); ctx.fillRect(x + 116, by + 22, 12, 46);
+  for (let i = 0; i < 26; i++) {
+    const a = 10 + 34 * Math.abs(Math.sin(lt * 7 + i * 0.9) * Math.sin(lt * 3.1 + i * 0.37));
+    ctx.fillStyle = i < 26 * clamp(lt / d) ? C.red : '#d9c6c4'; rr(x + 200 + i * 18, by + 45 - a / 2, 10, a, 5); ctx.fill();
+  }
+  ctx.fillStyle = C.strip; rr(x + w - 200, by + 12, 150, 66, 33); ctx.fill();
+  text('1×', x + w - 125, by + 58, 34, 700, C.red, 'PT Sans', 'center');
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+
+function scene4(lt, d) {
+  paper(lt);
+  headline(['Главное —', 'цветом'], lt / 0.8, 230);
+  const x = 70, y = 470, w = 940, h = 980;
+  const p = out(lt / 0.45);
+  ctx.save(); ctx.translate(0, (1 - p) * 80); ctx.globalAlpha = p;
+  card(x, y, w, h); appBar(x, y, w, 'Кто мы');
+  const para = facts.paragraphs[0].split(/(?<=[.!?])\s+/).slice(1, 5).join(' ');
+  const L = layout(para, 38, 400, w - 100, 60);
+  // find key-fact word ranges
+  const kf = facts.keyFacts.map((f) => f.text).filter((s) => para.includes(s));
+  const starts = []; let pos = 0; const wordsPos = L.words.map((wd) => { const i = para.indexOf(wd.w, pos); pos = i + wd.w.length; return [i, pos]; });
+  const kfOf = wordsPos.map(([a, b]) => kf.findIndex((s) => { const i = para.indexOf(s); return a >= i && b <= i + s.length; }));
+  const px = x + 50, py = y + 180;
+  for (const wd of L.words) {
+    const f = kfOf[wd.i];
+    if (f >= 0) {
+      const q = out((lt - 0.3 - f * 0.35) / 0.3);
+      if (q > 0) { ctx.globalAlpha = p * q; ctx.fillStyle = C.kfBg; rr(px + wd.x - 5, py + wd.y - 40, (wd.ww + 10 + 12) , 54, 6); ctx.fill(); ctx.globalAlpha = p; }
+      text(wd.w, px + wd.x, py + wd.y, 38, q > 0.5 ? 700 : 400, q > 0.5 ? C.kfText : C.text);
+    } else text(wd.w, px + wd.x, py + wd.y, 38, 400, C.text);
+  }
+  // legend
+  const tags = [['дата', '#8e1015'], ['определение', C.navy], ['символ', '#6a4b00'], ['человек', C.ok]];
+  let lx = px; const ly = y + h - 110;
+  tags.forEach(([t, col], i) => {
+    const q = out((lt - 0.8 - i * 0.15) / 0.3); ctx.globalAlpha = p * q;
+    font(30, 700); const tw = ctx.measureText(t).width + 44;
+    ctx.fillStyle = C.kfBg; rr(lx, ly - 40 + (1 - q) * 10, tw, 56, 28); ctx.fill();
+    text(t, lx + 22, ly + (1 - q) * 10, 30, 700, col); lx += tw + 16;
+  });
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+
+function scene5(lt, d) {
+  paper(lt);
+  const p0 = lt / 0.8;
+  headline(['263 вопроса', 'и пробный экзамен'], p0, 210);
+  ctx.globalAlpha = out((lt - 0.4) / 0.5);
+  text('20 вопросов · 15 для сдачи · 30 минут', W / 2, 400, 34, 700, C.navy, 'PT Sans', 'center');
+  ctx.globalAlpha = 1;
+  const x = 70, y = 460, w = 940, h = 1010;
+  const p = out(lt / 0.5);
+  ctx.save(); ctx.translate(0, (1 - p) * 80); ctx.globalAlpha = p;
+  card(x, y, w, h); appBar(x, y, w, 'Экзамен');
+  text('Вопрос 7 из 20', x + 50, y + 160, 32, 700, C.muted);
+  const left = 30 * 60 - 6 * 60 - 19 - Math.floor(lt);
+  const tm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  ctx.fillStyle = C.strip; rr(x + w - 210, y + 118, 160, 58, 29); ctx.fill();
+  text('⏱ ' + tm, x + w - 130, y + 158, 32, 700, C.red, 'PT Sans', 'center');
+  // progress dots
+  for (let i = 0; i < 20; i++) { ctx.fillStyle = i < 6 ? C.ok : i === 6 ? C.red : '#e3d6d4'; rr(x + 50 + i * 42, y + 192, 32, 10, 5); ctx.fill(); }
+  const Q = layout(quiz.question, 40, 700, w - 100, 52);
+  for (const wd of Q.words) text(wd.w, x + 50 + wd.x, y + 270 + wd.y, 40, 700, C.text);
+  const T = layout(quiz.questionTr, 33, 400, w - 100, 44);
+  const ty = y + 270 + Q.h;
+  for (const wd of T.words) text(wd.w, x + 50 + wd.x, ty + wd.y, 33, 400, C.muted);
+  const oy = ty + T.h + 30;
+  const pick = 1.8; // seconds into the scene when the answer is chosen
+  quiz.options.forEach((o, i) => {
+    const q = out((lt - 0.3 - i * 0.12) / 0.35);
+    const yy = oy + i * 132;
+    const ok = i === quiz.answer && lt > pick;
+    ctx.globalAlpha = p * q;
+    ctx.fillStyle = ok ? C.okBg : '#fff'; ctx.strokeStyle = ok ? C.ok : C.line; ctx.lineWidth = ok ? 4 : 2;
+    rr(x + 50, yy, w - 100, 114, 20); ctx.fill(); ctx.stroke();
+    text(o, x + 90, yy + 50, 33, 700, ok ? C.ok : C.text);
+    text(quiz.optionsTr[i], x + 90, yy + 92, 28, 400, ok ? C.ok : C.muted);
+    if (ok) {
+      const s = out((lt - pick) / 0.3);
+      ctx.save(); ctx.translate(x + w - 110, yy + 57); ctx.scale(s, s);
+      ctx.fillStyle = C.ok; ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-14, 1); ctx.lineTo(-4, 12); ctx.lineTo(15, -11); ctx.stroke();
+      ctx.restore();
+    }
+  });
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+
+function scene6(lt, d) {
+  ctx.fillStyle = '#16233f'; ctx.fillRect(0, 0, W, H);
+  // drifting photo wall of Canada
+  const tiles = [IM.peggy, IM.banff, IM.lights, IM.toronto, IM.inukshuk, IM.vancouver, IM.perce, IM.canadarm, IM.rideau, IM.moose, IM.juno, IM.parliament];
+  const cols = 3, tw = 400, th = 300, gap = 22;
+  for (let i = 0; i < 18; i++) {
+    const c = i % cols, r = Math.floor(i / cols);
+    const drift = (c % 2 ? -1 : 1) * lt * 38;
+    const xx = -110 + c * (tw + gap), yy = -120 + r * (th + gap) + drift + (c % 2 ? 0 : -150);
+    ctx.globalAlpha = 0.55; photo(tiles[i % tiles.length], xx, yy, tw, th, 18, 1.08);
+  }
+  ctx.globalAlpha = 1;
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(22,35,63,0.9)'); g.addColorStop(0.5, 'rgba(22,35,63,0.55)'); g.addColorStop(1, 'rgba(22,35,63,0.95)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  headline(['Работает', 'без интернета'], lt / 0.8, 250, '#fff');
+  // phone
+  const p = out((lt - 0.15) / 0.6);
+  ctx.save(); ctx.translate(W / 2, 960 + (1 - p) * 140); ctx.globalAlpha = p;
+  shadow(70, 30, 0.6); ctx.fillStyle = '#0d0d10'; rr(-230, -420, 460, 840, 64); ctx.fill(); noShadow();
+  ctx.save(); rr(-210, -400, 420, 800, 48); ctx.clip();
+  ctx.fillStyle = '#fff'; ctx.fillRect(-210, -400, 420, 800);
+  ctx.fillStyle = C.red; ctx.fillRect(-210, -400, 420, 110);
+  leaf(-160, -335, 40, '#fff'); text('Discover Canada', -128, -322, 28, 700, '#fff');
+  cover(IM.peggy, -210, -290, 420, 250, 1.05 + lt * 0.03);
+  text('Регионы Канады', -180, 0, 34, 700, C.red, 'PT Serif');
+  for (let i = 0; i < 6; i++) { ctx.fillStyle = '#e8e0df'; rr(-180, 40 + i * 44, i % 3 === 2 ? 220 : 360, 18, 9); ctx.fill(); }
+  ctx.restore();
+  // airplane-mode badge
+  const b = out((lt - 0.7) / 0.4);
+  ctx.save(); ctx.translate(200, -360); ctx.scale(b, b);
+  shadow(24, 8, 0.4); ctx.fillStyle = C.ok; rr(-150, -42, 300, 84, 42); ctx.fill(); noShadow();
+  text('✈ офлайн ✓', 0, 14, 38, 700, '#fff', 'PT Sans', 'center');
+  ctx.restore();
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+
+function scene7(lt, d) {
+  ctx.fillStyle = C.red; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W / 2, 700, 100, W / 2, 700, 1300); g.addColorStop(0, 'rgba(255,255,255,0.12)'); g.addColorStop(1, 'rgba(0,0,0,0.25)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 200, H); ctx.fillRect(W - 200, 0, 200, H); // flag bands
+  ctx.fillStyle = C.red; ctx.fillRect(200, 0, W - 400, H);
+  const p = out(lt / 0.7);
+  leaf(W / 2, 560, 330 * (0.85 + 0.15 * p), '#fff', (1 - p) * 0.4);
+  ctx.globalAlpha = out((lt - 0.25) / 0.6);
+  text('Откройте', W / 2, 900, 86, 700, '#fff', 'PT Serif', 'center');
+  text('для себя', W / 2, 990, 86, 700, '#fff', 'PT Serif', 'center');
+  text('Канаду', W / 2, 1090, 96, 700, '#fff', 'PT Serif', 'center');
+  ctx.globalAlpha = out((lt - 0.7) / 0.6);
+  ctx.fillStyle = '#fff'; rr(215, 1170, 650, 90, 45); ctx.fill();
+  text('discover-canada-test.github.io', W / 2, 1228, 34, 700, C.red, 'PT Sans', 'center');
+  text('Ссылка в профиле', W / 2, 1340, 42, 700, '#fff', 'PT Sans', 'center');
+  ctx.globalAlpha = 1;
+}
+const SCENES = [scene1, scene2, scene3, scene4, scene5, scene6, scene7];
+
+// ---------- subtitles, word by word ----------
+function subtitles(t) {
+  const vt = t - LEAD;
+  const k = voice.scenes.findIndex((s, i) => vt < (voice.scenes[i + 1]?.t0 ?? 1e9) - 0.05);
+  const s = voice.scenes[k]; if (!s || vt < s.t0 - 0.25) return;
+  const a = clamp((vt - s.t0 + 0.25) / 0.2) * clamp((s.t1 + (k === voice.scenes.length - 1 ? 1.6 : 0.35) - vt) / 0.2);
+  if (a <= 0) return;
+  const maxW = 900, px = 52, lh = 66;
+  const L = centerLines(layout(s.text.replace(/\u0301/g, ''), px, 700, maxW, lh), maxW);
+  let wi = -1; const times = L.words.map((wd) => { if (/[\p{L}\p{N}]/u.test(wd.w)) wi++; return s.words[Math.max(0, wi)]; });
+  const bx = (W - maxW) / 2, bh = L.h + 44, by = 1640 - bh;
+  ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(20,12,12,0.72)'; rr(bx - 30, by - 8, maxW + 60, bh, 28); ctx.fill();
+  L.words.forEach((wd, i) => {
+    const w = times[i]; const on = vt >= w.t0 && vt < w.t1 + 0.04; const done = vt >= w.t0;
+    if (on) { ctx.fillStyle = '#ffd34d'; rr(bx + wd.x - 8, by + 18 + wd.y, wd.ww + 16, lh - 4, 12); ctx.fill(); }
+    text(wd.w, bx + wd.x, by + 70 + wd.y, px, 700, on ? '#1e1e1e' : done ? '#fff' : 'rgba(255,255,255,0.55)');
+  });
+  ctx.globalAlpha = 1;
+}
+
+// ---------- frame ----------
+function draw(t) {
+  const i = Math.max(0, SC.findIndex((s) => t < s.b));
+  const X = 0.3; // crossfade length
+  const cur = SC[i], prev = SC[i - 1];
+  ctx = main; ctx.save(); SCENES[i](t - cur.a, cur.b - cur.a); ctx.restore();
+  if (prev && t - cur.a < X) { // the previous scene fades out on top
+    ctx = layer; ctx.save(); SCENES[i - 1](t - prev.a, prev.b - prev.a); ctx.restore(); ctx = main;
+    main.globalAlpha = 1 - ease((t - cur.a) / X); main.drawImage(layer.canvas, 0, 0); main.globalAlpha = 1;
+  }
+  ctx = main; ctx.save(); subtitles(t); ctx.restore();
+}
+
+// ---------- UI: scrub / preview / render ----------
+const tIn = document.getElementById('t'), tv = document.getElementById('tv'), st = document.getElementById('st'), au = document.getElementById('au');
+tIn.max = DUR;
+tIn.oninput = () => { tv.textContent = (+tIn.value).toFixed(2); draw(+tIn.value); };
+document.getElementById('play').onclick = () => {
+  au.currentTime = 0; const t0 = performance.now(); setTimeout(() => au.play(), LEAD * 1000);
+  const loop = () => { const t = (performance.now() - t0) / 1000; draw(t); if (t < DUR) requestAnimationFrame(loop); };
+  loop();
+};
+window.promo = {
+  DUR, FPS, draw,
+  async render() {
+    await fetch('/reset', { method: 'POST' });
+    const n = Math.ceil(DUR * FPS);
+    for (let f = 0; f < n; f++) {
+      draw(f / FPS);
+      const b = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.93));
+      await fetch('/frame/' + String(f).padStart(5, '0'), { method: 'POST', body: b });
+      window.promo.done = f + 1; st.textContent = `${f + 1}/${n}`;
+    }
+    window.promo.finished = true; return n;
+  },
+};
+draw(0);
+st.textContent = `готово к рендеру: ${DUR.toFixed(2)} c`;
+</script>
+</body>
+</html>
