@@ -90,5 +90,24 @@
     "model": "eleven_multilingual_v2",
     "voice": "HcaxAsrhw4ByUo4CBCBN",
     "minutes": 2.69
+  },
+  {
+    "date": "2026-12-20T00:32:19.534Z",
+    "lang": "ru",
+    "chapters": [
+      "oath",
+      "applying",
+      "rights",
+      "government",
+      "elections",
+      "economy"
+    ],
+    "phrases": 36,
+    "chars": 3143,
+    "credits": 1258,
+    "credits_by_account": 0,
+    "model": "eleven_multilingual_v2",
+    "voice": "HcaxAsrhw4ByUo4CBCBN",
+    "minutes": 0.36
   }
 ]
