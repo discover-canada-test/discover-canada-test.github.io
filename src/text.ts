@@ -2,6 +2,7 @@
 // and rendering of one sentence with key facts / English insertions / current word.
 import type { KeyFact } from './content';
 import type { Lang } from './langs';
+import { ruNumberEdits, type Edit } from './ru-numbers';
 
 const fixFiles = import.meta.glob<Record<string, string>>('../data/tts-fixes.*.json', { eager: true, import: 'default' });
 
@@ -105,11 +106,32 @@ export function speechOf(text: string, lang: Lang): Utt {
     map = m2;
   };
 
+  /** Replace ranges of s (sorted, not overlapping); each new char maps into the replaced range. */
+  const apply = (edits: Edit[]) => {
+    if (!edits.length) return;
+    let out = '';
+    const m2: number[] = [];
+    let last = 0;
+    for (const e of edits) {
+      out += s.slice(last, e.start) + e.text;
+      m2.push(...map.slice(last, e.start));
+      const len = e.end - e.start;
+      for (let j = 0; j < e.text.length; j++) m2.push(map[e.start + Math.min(len - 1, Math.floor((j * len) / e.text.length))]);
+      last = e.end;
+    }
+    out += s.slice(last);
+    m2.push(...map.slice(last));
+    s = out;
+    map = m2;
+  };
+
   cut(BULLETS);
   cut(URLS);
   cut(PAGE_REFS);
   if (lang !== 'en') cut(EN_IN_PARENS);
   for (const [from, to] of fixesFor(lang)) replace(from, to);
+  // Numbers in words with the right case: voices read bare digits without agreement.
+  if (lang === 'ru') apply(ruNumberEdits(s));
   return { speech: s, map };
 }
 
