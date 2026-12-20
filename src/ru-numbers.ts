@@ -293,6 +293,7 @@ export function ruNumberEdits(s: string): Edit[] {
     const g = [m[1], m[2], m[3], m[4], m[5]].map((x) => (x.length > 1 && x[0] === '0' ? 'ноль ' : '') + cardinal(Number(x)));
     edits.push({ start: m.index!, end: m.index! + m[0].length, text: g.join(', ') });
   }
+  for (const m of s.matchAll(/Канадарм2/g)) edits.push({ start: m.index! + 8, end: m.index! + 9, text: '-два' });
   const taken = (k: number) => edits.some((e) => k >= e.start && k < e.end);
   let lastCase: Case | null = null;
   let i = 0;

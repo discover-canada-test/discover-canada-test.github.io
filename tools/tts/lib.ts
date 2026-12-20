@@ -6,7 +6,7 @@ import { clipKey } from '../../src/audio-id';
 
 export { wordLen, sha1hex, clipKey };
 
-export interface Phrase { speech: string; kind: 'heading' | 'caption' | 'text' }
+export interface Phrase { speech: string; kind: 'heading' | 'caption' | 'text'; legacy?: string }
 
 interface BlockLike { id: string; heading: string; images: { caption: string }[]; paragraphs: string[] }
 
@@ -17,8 +17,9 @@ interface BlockLike { id: string; heading: string; images: { caption: string }[]
  */
 export function blockPhrases(b: BlockLike, lang: string): Phrase[] {
   const out: Phrase[] = [];
-  if (b.heading) out.push({ speech: simplePiece(b.heading, lang, 0).utt.speech, kind: 'heading' });
-  for (const img of b.images) if (img.caption) out.push({ speech: simplePiece(img.caption, lang, 0).utt.speech, kind: 'caption' });
-  for (const p of b.paragraphs) for (const pc of paragraphPieces(p, [], lang, 0)) out.push({ speech: pc.utt.speech, kind: 'text' });
+  const add = (u: { speech: string; legacy?: { speech: string } }, kind: Phrase['kind']) => out.push({ speech: u.speech, kind, legacy: u.legacy?.speech });
+  if (b.heading) add(simplePiece(b.heading, lang, 0).utt, 'heading');
+  for (const img of b.images) if (img.caption) add(simplePiece(img.caption, lang, 0).utt, 'caption');
+  for (const p of b.paragraphs) for (const pc of paragraphPieces(p, [], lang, 0)) add(pc.utt, 'text');
   return out.filter((x) => x.speech.trim());
 }

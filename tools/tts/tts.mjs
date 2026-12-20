@@ -108,6 +108,7 @@ function collect(lib, lang, voice, model) {
         id: b.id,
         phrases: ph.map((p, i) => ({
           id: lib.clipKey(voice, model, p.speech),
+          legacyId: p.legacy ? lib.clipKey(voice, model, p.legacy) : null,
           speech: p.speech,
           kind: p.kind,
           prev: ph[i - 1]?.speech ?? '',
@@ -496,7 +497,8 @@ function cmdReport(chs, manifest, lang) {
 }
 
 async function cmdPrune(chs, manifest, lang) {
-  const live = new Set(chs.flatMap((c) => c.blocks.flatMap((b) => b.phrases.map((p) => p.id))));
+  // recordings made before numbers were read as words stay while the phrase is not re-voiced
+  const live = new Set(chs.flatMap((c) => c.blocks.flatMap((b) => b.phrases.flatMap((p) => (p.legacyId && !manifest.clips[p.id] ? [p.id, p.legacyId] : [p.id])))));
   const stale = Object.keys(manifest.clips).filter((id) => !live.has(id));
   const keep = new Set(Object.keys(manifest.clips).filter((id) => live.has(id)));
   const dir = audioDir(lang);

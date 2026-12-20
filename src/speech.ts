@@ -175,6 +175,8 @@ class Speaker {
     const clips = !opts.device && settings.voiceMode !== 'device' ? clipsFor(lang, utts) : null;
     this.mode = clips ? 'audio' : 'tts';
     this.clips = clips ?? [];
+    // a legacy recording highlights words by its own text
+    if (clips) this.utts = utts.map((u, i) => clips[i]?.utt ?? u);
     // Never read text with a voice of another language (an English voice reads only the digits
     // of Russian text). If the voice list is loaded and has no voice for this language -> silent mode.
     if (synth && this.simReason !== 'error') {

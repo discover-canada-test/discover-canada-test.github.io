@@ -50,7 +50,8 @@ function idOf(m: Manifest, speech: string): string {
   return id;
 }
 
-export interface ClipRef { id: string; clip: Clip }
+/** utt: set when the clip is the legacy recording (its word times refer to utt.speech) */
+export interface ClipRef { id: string; clip: Clip; utt?: Utt }
 
 /**
  * Clips for a whole track, or null if any phrase is not voiced (then the block uses the device voice:
@@ -68,8 +69,13 @@ export function clipsFor(lang: Lang, utts: Utt[]): (ClipRef | null)[] | null {
     }
     const id = idOf(m, u.speech);
     const clip = m.clips[id];
-    if (!clip) return null;
-    out.push({ id, clip });
+    if (clip) {
+      out.push({ id, clip });
+    } else if (u.legacy && m.clips[idOf(m, u.legacy.speech)]) {
+      // not re-voiced yet: the recording made before numbers were read as words
+      const lid = idOf(m, u.legacy.speech);
+      out.push({ id: lid, clip: m.clips[lid], utt: u.legacy });
+    } else return null;
     any = true;
   }
   return any ? out : null;

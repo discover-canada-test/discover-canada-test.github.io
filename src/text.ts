@@ -7,7 +7,8 @@ import { ruNumberEdits, type Edit } from './ru-numbers';
 const fixFiles = import.meta.glob<Record<string, string>>('../data/tts-fixes.*.json', { eager: true, import: 'default' });
 
 export interface Range { start: number; end: number }
-export interface Utt { speech: string; map: number[] }
+/** legacy: the same phrase as voiced before numbers were read as words (its recording is played until a new one exists) */
+export interface Utt { speech: string; map: number[]; legacy?: Utt }
 
 /** One spoken unit (a sentence, a heading or a caption) with its display data. */
 export interface Piece {
@@ -131,7 +132,14 @@ export function speechOf(text: string, lang: Lang): Utt {
   if (lang !== 'en') cut(EN_IN_PARENS);
   for (const [from, to] of fixesFor(lang)) replace(from, to);
   // Numbers in words with the right case: voices read bare digits without agreement.
-  if (lang === 'ru') apply(ruNumberEdits(s));
+  if (lang === 'ru') {
+    const edits = ruNumberEdits(s);
+    if (edits.length) {
+      const legacy: Utt = { speech: s, map: map.slice() };
+      apply(edits);
+      return { speech: s, map, legacy };
+    }
+  }
   return { speech: s, map };
 }
 
