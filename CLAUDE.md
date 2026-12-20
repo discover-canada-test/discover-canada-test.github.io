@@ -9,7 +9,8 @@ UK (машинный перевод). Без бэкенда и аккаунто�
 
 - Репозиторий: https://github.com/discover-canada-test/discover-canada-test.github.io
 - Сайт: https://discover-canada-test.github.io/ (`base: '/'` в `vite.config.ts`, не менять)
-- Требования: `SPEC.md`, главы: `docs/STRUCTURE.md`, озвучка: `tools/tts/README.md`, макеты: `design/`
+- Требования: `SPEC.md`, главы: `docs/STRUCTURE.md`, макеты: `design/`
+- Озвучка RU (ElevenLabs): **полное ТЗ, состояние и план — `docs/TZ-ozvuchka-RU.md`**, команды — `tools/tts/README.md`
 
 ## Стек и структура
 
@@ -36,7 +37,7 @@ npm run build      # tsc --noEmit && vite build -> dist/
 npm run preview    # собранный dist/
 npm run data       # content/ -> data/*.json + проверка
 npm run validate   # только проверка данных
-npm run tts -- --lang ru --plan   # озвучка ElevenLabs (см. tools/tts/README.md)
+node tools/tts/tts.mjs --lang ru --plan   # озвучка ElevenLabs (в PowerShell `npm run tts --` теряет аргументы)
 ```
 
 ## Деплой
@@ -54,6 +55,11 @@ npm run tts -- --lang ru --plan   # озвучка ElevenLabs (см. tools/tts/R
 - Озвучка платная (кредиты ElevenLabs): сначала `--plan`/`--dry-run`, генерировать только с `--budget`
   и с согласия пользователя. Ключ — в `.env` (в git не попадает), не печатать и не коммитить.
 - Аудио (`audio/`) не включать в precache service worker (~60 МБ).
+- Текст для диктора: `speechOf()` в `src/text.ts` → словарь `data/tts-fixes.ru.json` → числа словами `src/ru-numbers.ts`.
+  Любая правка этого текста меняет id фраз: перед выкладкой проверить `--plan`/`--report`, иначе блоки уйдут на голос устройства
+  (страховка — запасные старые записи через `Utt.legacy`, см. ТЗ, раздел 7.3).
+- Ударения и звучание проверяет только пользователь на слух. Правки озвучки делать переозвучкой целого текста, не склейкой фраз.
+- Промо-ролик: `tools/promo/` (см. ТЗ, раздел 9), результат `promo/promo-ru.mp4`.
 - Доступ к `localStorage` оборачивать в try/catch.
 - Данные мэров/премьеров в `content/local.json` устаревают после выборов: дата проверки обновляется вручную.
 - Пользователь пишет по-русски; README и документация — на русском.
